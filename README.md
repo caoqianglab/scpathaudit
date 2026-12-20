@@ -1,6 +1,6 @@
 # scpathaudit
 
-**Cao Qiang's Lab** · Python ≥ 3.10 · [MIT](LICENSE) · [English](#english) · [中文](#中文) · [Figures / 双语矢量图](docs/workflows.pdf)
+**Cao Qiang's Lab** · Python ≥ 3.10 · [MIT](LICENSE) ·
 
 ## English
 
