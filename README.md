@@ -78,7 +78,7 @@ The public package **0.7.1** builds on research version 0.7.0. Use `scpathaudit.
 
 ---
 
-## 中文
+
 
 ### 单细胞参考映射中表达差异的保真度评估
 
