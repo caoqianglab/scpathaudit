@@ -1,6 +1,6 @@
 # 用自己的数据运行 scpathaudit
 
-[返回项目首页](../README.md)　·　[看校正上限的算例](bounds_zh.md)　·　[核对研究脚本](../analysis/README.md)
+[English](guide_en.md) · [项目首页](../README.md#中文) · [校正上限](bounds_zh.md) · [配套分析脚本](../analysis/README.md#中文说明)
 
 ## 1　先装好环境
 
@@ -44,9 +44,9 @@ python -m scpathaudit.bounds
 python -m scpathaudit.cli pairs --input examples/paired.tsv --positive left --negative right --out paired02
 ```
 
-`contrasts.tsv` 中的 `amplitude` 是预测差值绝对值之和除以实测差值绝对值之和。比值为 1 也可能存在正负抵消或个别配对失真。请结合 `donors.tsv` 和 `error_budget.tsv` 检查。`direction` 跳过实测差为零的项，预测恰好为零时记半分。所有实测差为零时，相对误差分母为零，相关得分没有定义。
+`contrasts.tsv` 中的 `amplitude` 是预测差值绝对值之和除以实测差值绝对值之和。比值为 1 时，个别配对仍可能发生方向反转，或不同供者的幅度增减相互抵消。请结合 `donors.tsv` 和 `error_budget.tsv` 检查。`direction` 跳过实测差为零的项，预测恰好为零时记半分。所有实测差为零时，相对误差分母为零，相关得分没有定义。
 
-**已有每对标本的差值和允许的改动。** 参考 [contrasts.tsv](../examples/contrasts.tsv)。它和上一段的四列表是两种输入格式。每行对应一条从 `right` 指向 `left` 的比较，`d` 是实测差，`raw` 是初始预测差，`step` 是允许的有符号更新量。详见[约束和计算规则](bounds_zh.md)。
+**已有每对标本的差值和允许的改动。** 参考 [contrasts.tsv](../examples/contrasts.tsv)。它和上一段的四列表是两种输入格式。注意，前一条命令输出的 `paired02/contrasts.tsv` 是汇总指标，不能作为此处的逐对输入。每行对应一条从 `right` 指向 `left` 的比较，`d` 是实测差，`raw` 是初始预测差，`step` 是允许的有符号更新量。详见[约束和计算规则](bounds_zh.md)。
 
 **从单细胞矩阵开始。** 先运行 `python -m scpathaudit.cli demo --out toy`，打开 `toy/input` 就能看到四个文件的准确样子。把自己的输入放在仓库外，例如上一级的 `aligned` 文件夹。
 
@@ -55,7 +55,7 @@ python -m scpathaudit.cli pairs --input examples/paired.tsv --positive left --ne
 | `counts.npz` | 细胞 × 基因的原始计数 | SciPy CSR 稀疏矩阵，非负、有限、整数。不可直接放标准化后的表达量 |
 | `genes.tsv` | 每一列对应一个基因 | 列名 `symbol`，基因名唯一，顺序与矩阵列一致 |
 | `cells.tsv` | 每一行对应一个细胞 | 必须有 `cell`、`study`、`tissue`、`donor`、`library`，与矩阵行顺序一致 |
-| `panels.tsv` | 想检查的基因组 | 三列 `panel`、`gene`、`weight`，正向基因填 1，反向基因填 −1，默认每个使用的方向至少覆盖两个基因 |
+| `panels.tsv` | 待评价的目标基因集 | 三列 `panel`、`gene`、`weight`，正向基因填 1，反向基因填 −1，默认每个使用的方向至少覆盖两个基因 |
 
 例如，`study` 表示来源研究，`tissue` 是组织类别，`donor` 是供者代号，`library` 是文库代号。一个文库只能属于一名供者、一项研究和一种组织。同一人跨研究出现时，要沿用同一代号。程序无法只凭不相干的编号识别同一人。测序平台没有测到的基因与实测计数为零的基因应分开处理。
 
@@ -108,7 +108,13 @@ print(contrast_budget(observed, predicted))
 
 ## 5　可选的整合算法
 
-PCA 和单位长度 PCA 随基础包安装。需要其他算法时，请在独立的环境中按需安装。每次运行请指定新的输出文件夹。
+PCA 和单位长度 PCA 随基础包安装。运行第 2 节中的合成演示后，用下列命令比较两种流程。
+
+```bash
+python -m scpathaudit.compare --input toy/input --panels toy/input/panels.tsv --features 40 --dimensions 8 --neighbors 10 --map-k 10 --methods pca unit --out toy_maps
+```
+
+打开 `toy_maps/studies.tsv`，查看同一项研究中两种方法的表现。需要其他算法时，请在独立的环境中按需安装。每次运行请指定新的输出文件夹。
 
 ```bash
 python -m pip install ".[harmony]"
