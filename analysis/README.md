@@ -1,88 +1,189 @@
-# 怎样核对校正上限
+# Correction bounds and method use
 
-设想三份标本要分别与另外两份标本比较。只看一对时，我们可以把预测差值往实测值方向推一推。但如果同一份标本出现在多组比较里，它在所有比较中都得用同一个分数。有些单独看合理的改动，拼在一起就做不到。
+English · [中文说明](#中文说明) · [Project overview](../README.md)
 
-这三个脚本接收**已经算好的预测和测量值**。它们不需要下载单细胞矩阵，也不重新训练模型。代码沿用研究中的计算，新增了输入检查和合成示例。示例不能替代真实队列验证。
+Three scripts test which changes in predicted expression differences are feasible when each specimen must have a single score across all comparisons. A fourth script tests whether methods used more often have higher recovery scores. Each script takes precomputed values. None requires a count matrix or model training.
 
-## 先跑一个不需要下载数据的例子
+For a single set of contrasts without archived summaries, use the [five-column input for correction bounds](../docs/bounds_en.md).
 
-先下载完整仓库，进入含有 `pyproject.toml` 的根目录。在同一个 Python 环境里执行下面的命令。脚本随源代码提供，单独安装 wheel 不含这个文件夹。
+## Run the synthetic examples
+
+Download the full repository and run these commands from the directory containing `pyproject.toml`. The wheel alone does not include this folder.
 
 ```shell
 python -m pip install .
 python analysis/solve18.py --demo --out demo_loss
 python analysis/check_studies.py --demo --out demo_studies
 python analysis/check_geometry.py --demo --out demo_geometry
+python analysis/use_recovery.py --demo
 ```
 
-每次都指定**不存在的新目录**。如果提示目录已有文件，换一个输出目录名。运行成功后终端会显示 `SYNTHETIC DEMO`。所有表格均为 UTF-8 编码，用制表符分列。
+Choose a new, nonexistent directory for each `--out`. The first three scripts print `SYNTHETIC DEMO` and write UTF-8 tab-separated tables. The last prints JSON directly. The examples illustrate the calculations using synthetic data.
 
-先打开 `demo_loss/witness18.tsv`。两行使用完全相同的一组六次测量、预测与建议改动，区别在于每次改动分配给哪一对标本。
+In `demo_loss/witness18.tsv`, three specimens are each compared with two others. Both layouts use the same six combinations of observed contrast, initial prediction and proposed increment. The two smaller increments occupy one row in the first layout and opposite corners of a two-by-two block in the second.
 
-| 分配方式 | 每对单独改的误差 pair1 | 每份标本用同一个分数的误差 graph1 | 后者能达到的最高得分 1 − graph1 |
+| Layout | Independent error `pair1` | Shared-score error `graph1` | Maximum skill with shared scores `1 − graph1` |
 | --- | ---: | ---: | ---: |
-| 同一行的两对一起改动 | 0.0625 | 0.0625 | 0.9375 |
-| 改动分布在对角线上 | 0.0625 | 0.1250 | 0.8750 |
+| `row` | 0.0625 | 0.0625 | 0.9375 |
+| `diagonal` | 0.0625 | 0.1250 | 0.8750 |
 
-如果目标得分是 0.90，第二行允许逐对独立改动时，总分最高可达 0.9375。要求每份标本只有一个分数后，总分就达不到 0.90 了。**这些上限要用到实测答案。** 它们回答给定数据和改动范围内能否达到目标，不能预测新患者的结果。即使上限足够高，也需要一条实际有效的规则来选择改多少。
+The independent ceiling is 0.9375 in both layouts. With one score per specimen, a target of 0.90 is feasible only in the first layout. These retrospective bounds require the observed contrasts. Reaching a feasible target in new data also requires a correction rule and independent evaluation.
 
-## 换成自己的表格
+## Prepare input tables
 
-只使用获准在本地分析的资料。输入文件和生成的明细可能含有标本标识，请放在仓库外。以下命令中的 `../` 表示仓库的上一级目录。选择 `--input` 时不要再传 `--demo`。示例目录名可以替换为自己的路径。
+Use `--input` in place of `--demo`. Supply UTF-8 TSV files and keep identifiable records and outputs outside the repository. The paths below are illustrative. The prefix `../` denotes the parent directory. The optimization scripts are designed for small sets of specimen comparisons. Creating a pair for every two cells can exhaust memory.
 
-### 1. 查看每项任务要付出多少一致性代价
-
-```shell
-python analysis/check_studies.py --input ../phase53 --out ../study_check
-```
-
-这个程序会核对已有的汇总数字。准备 `pairs.tsv`、`scores.tsv`、`limits.tsv`，放在同一个目录里。三张表都要有以下五列。
-
-| 列 | 如何填写 |
-| --- | --- |
-| study | 研究编号 |
-| test | 当前比较的名称 |
-| axis | 表达评分名称 |
-| method | 预测方法 |
-| scope | 本程序只读取值为 tissue 的记录 |
-
-同一研究可以有多种评分或算法。上面五列共同决定哪几行属于同一组。每组的比较边不能重复。
-
-- `pairs.tsv` 每行一对标本。另需 `left, right, raw, d, step, e1, e2, e3` 八列。差值一律为左侧减右侧。`raw` 为初始预测差值，`d` 为实测差值。`e1, e2, e3` 是三项建议增量，`step` 为三者的中位数。每一对的允许区间由 `raw` 和 `raw + step` 两个端点确定。一个人的不同活检应使用不同的标本编号。
-- `scores.tsv` 每组一行。另需 `patients, pairs, raw, room`。依次是人数、配对数、初始得分和单独校正每一对能增加的最高得分。这里的 `raw` 是汇总得分，和上一张表的逐对差值含义不同。
-- `limits.tsv` 每组一行。另需 `coherent, cycle_rank`，分别为共享分数的最高得分和独立循环约束数。
-
-输出 `study_graphs.tsv` 中，`pair_gain` 是逐对最高增益，`donor_gain` 是保留标本一致性后的最高增益。`cost` 是两者的差。若逐对增益不为正，保留比例 `retained` 不作解释。`LP_difference` 用两种写法计算同一代价并给出二者差异。
-
-### 2. 核对两组标本之间的全部比较
+### 1. Check study summaries
 
 ```shell
-python analysis/check_geometry.py --input ../phase53 --study HCA11257986 --test t_infiltration --method scVI --check-intervals --out ../geometry_check
+python analysis/check_studies.py --input ../study_tables --out ../study_check
 ```
 
-这项核对针对两组**互不重叠**的标本，要求每组至少两份，组间每一对都出现一次。同一编号不能代表多份标本。程序对每个标本做一次删除分析，并在两组内分别重复抽样。一个标本被抽到多次时，相应配对的权重随之改变。
+Put `pairs.tsv`, `scores.tsv` and `limits.tsv` in the same directory. Each file needs `study` (study ID), `test` (comparison), `axis` (expression score), `method` (prediction method) and `scope`. The script selects rows with `scope` equal to `tissue`. For these rows, the combinations of the other four fields must match across all three files.
 
-- 使用上面的 `pairs.tsv`，再加 `policy` 和 `constant` 两列。填的是选择性规则和固定步长校正**后的预测差值**，不是步长。可用 `--axis` 指定评分。
-- 只有传入 `--check-intervals` 才需要 `intervals.tsv`。除五个分组字段外，文件还需 `against, lo, hi`。比较对象各用一行，`raw` 表示初始预测，`constant` 表示固定步长。`lo, hi` 为相对该对象的得分变化的 2.5% 和 97.5% 分位数。
-- 复核研究中的区间时，使用原始标本顺序规则、默认随机种子和 4,000 次抽样。合成示例默认 32 次。自己检查流程时可以先用 `--draws 10` 并省略 `--check-intervals`，避免拿十次抽样的结果去比较四千次抽样的分位数。
-- `proposal_geometry.tsv` 比较几种提案，`optimal_face.tsv` 给出最优解中各对能取的范围，`lp_certificate.tsv` 和 `lp_multipliers.tsv` 用于核对优化求解。`donor_deletion.tsv`、`graph_resampling.tsv`、`graph_summary.tsv` 记录删除、重复抽样及汇总结果。分母为零时无法计算相对误差。没有可恢复增益时，保留比例写为 `nan`。
+| File | Additional columns | Meaning |
+| --- | --- | --- |
+| `pairs.tsv` | `left, right, raw, d, step, e1, e2, e3` | One row per specimen pair. Subtract the right score from the left. Here `raw` is the initial predicted contrast and `d` is the observed contrast. The median of the three proposed increments is `step`. |
+| `scores.tsv` | `patients, pairs, raw, room` | One row per group. Record the patient count, pair count, initial aggregate skill and maximum gain under independent correction. |
+| `limits.tsv` | `coherent, cycle_rank` | One row per group. Record the maximum skill under shared scores and the number of independent cycles. |
 
-### 3. 在不同测量细胞上复算两类误差
+Each pair has an allowed interval with endpoints `raw` and `raw + step`. Use distinct specimen IDs for separate biopsies, even within a patient. Exclude duplicate pairs and self-comparisons. Both the observed and initial contrasts must be consistent with a set of specimen scores.
+
+In `study_graphs.tsv`, `cost` is the difference between the maximum independent gain (`pair_gain`) and the maximum gain with shared scores (`donor_gain`). The retained fraction (`retained`) is blank when `pair_gain` is at most 1e-9. The column `LP_difference` reports the absolute difference between two linear programs for the same cost.
+
+### 2. Assess sensitivity to specimen selection
+
+```shell
+python analysis/check_geometry.py --input ../study_tables --study synthetic --test example --method model --axis score --check-intervals --out ../geometry_check
+```
+
+Replace the four synthetic labels with the identifiers of a single tissue comparison. Specify `--axis` if multiple scores match. The left and right specimen sets must be disjoint, with at least two specimens per set and exactly one row for every cross-group pair.
+
+- Add `policy` and `constant` to `pairs.tsv`. These are the predicted contrasts **after** selective and fixed-step correction, respectively. Each of `e1, e2, e3` must also be expressible as differences between specimen values.
+- With `--check-intervals`, supply `intervals.tsv` with the five grouping fields plus `against, lo, hi`. Use one row for each comparator, `raw` and `constant`. The bounds are the 2.5th and 97.5th percentiles of the selective rule’s skill minus the comparator’s skill.
+- The script omits each specimen in turn and resamples specimens with replacement within each group. A pair’s weight is the product of its two specimen multiplicities. For an interval check, match the specimen ordering, seed and draw count used to compute the saved percentiles. The study used the default seed and 4,000 draws. The demo uses 32. For a quick check, omit `--check-intervals` and use `--draws 10`.
+
+The file `proposal_geometry.tsv` compares the three proposals, their median and their mean. The file `optimal_face.tsv` gives the range of each contrast among solutions at the optimum within numerical tolerance. Use `lp_certificate.tsv` and `lp_multipliers.tsv` to inspect the linear program. The files `donor_deletion.tsv`, `graph_resampling.tsv` and `graph_summary.tsv` contain the omission results, resampling results and summary statistics. A zero observed magnitude makes relative error undefined. Negligible independent gain yields `nan` for the retained fraction.
+
+### 3. Compare errors across measurement splits
 
 ```shell
 python analysis/solve18.py --input ../validation --out ../loss_check
 ```
 
-在 `../validation` 中放两张表。研究复算使用七种方法和 31 次划分。脚本也接受更少的方法和划分。
+The study used seven methods and 31 splits. Smaller sets are supported.
+
+| File | Required columns | One row per |
+| --- | --- | --- |
+| `predictions.tsv` | `study, method, i, j, raw, step` | Study, method and ordered specimen pair. Give the initial prediction for specimen i minus j and its permitted signed increment. All methods within a study must use the same pairs. |
+| `halves.tsv` | `study, index, split, A, B, full` | Study, specimen and split. The scores `A` and `B` use separate cell subsets. The pooled score is `full`. |
+
+Use consecutive specimen indices starting at zero, aligned with `i` and `j`. Each split must include the same specimens exactly once. Split IDs must be nonnegative integers including zero. The script evaluates `A` and `B` at every split and `full` once at split zero.
+
+In `fits.tsv`, the prefixes `raw`, `pair` and `graph` denote initial predictions, independent clipping and the shared-score optimum. Suffixes `1` and `2` identify the residual L1 and L2 norms divided by the corresponding observed norms. Lower values indicate smaller errors. The two joint optima are computed separately. For `raw` and `pair`, `BC` is total absolute error divided by the sum of absolute observed and predicted values. The column suffix `SM` denotes symmetric mean absolute percentage error expressed as a ratio. Independent clipping does not separately optimize these measures. Use `viol` and `gap` to check feasibility and numerical accuracy of the quadratic optimization. The file `witness18.tsv` always contains the synthetic comparison above.
+
+### 4. Compare reported use with recovery
+
+```shell
+python analysis/use_recovery.py --input ../method_scores.tsv
+```
+
+Supply a single file with exactly three columns in this order, `method`, `count`, `skill`. Include one row per method for 3–8 distinct methods. Use positive counts or weights and finite, comparable scores. Each numeric column must vary. Keep the method as the unit of analysis.
+
+The JSON output gives Spearman’s `rho` and the use-weighted mean skill minus the unweighted mean (`advantage`). The script permutes method labels exhaustively. The two-sided reference proportions `p_reference` and `advantage_reference_p` assume exchangeability of the use weights across methods. The four-method demo yields 24 permutations and `rho` ≈ 0.3162. An association at the method level cannot establish a causal effect of adoption.
+
+---
+
+## 中文说明
+
+[项目首页](../README.md#中文) · [通用校正上限工具](../docs/bounds_zh.md)
+
+前三个脚本核对校正上限。同一份标本参与多组比较时，每次都必须使用同一个分数，因此逐对可行的改动未必能同时实现。第四个脚本检验文献中采用较多的方法是否具有较高的表达恢复得分。四个脚本均使用已计算好的数值，无需下载单细胞矩阵或重新训练模型。
+
+若手上只有一组差值，没有既往汇总表，可直接使用上方通用工具的五列输入格式。
+
+### 运行合成示例
+
+下载完整仓库，进入含有 `pyproject.toml` 的根目录，在同一个 Python 环境中执行以下命令。单独安装 wheel 不含本目录。
+
+```shell
+python -m pip install .
+python analysis/solve18.py --demo --out demo_loss
+python analysis/check_studies.py --demo --out demo_studies
+python analysis/check_geometry.py --demo --out demo_geometry
+python analysis/use_recovery.py --demo
+```
+
+每次运行都为 `--out` 指定一个尚不存在的新目录。前三个脚本成功运行后显示 `SYNTHETIC DEMO`，并写入 UTF-8 编码的制表符分隔表格。最后一个脚本直接显示 JSON 结果。合成示例用于核对计算过程。
+
+打开 `demo_loss/witness18.tsv`。三份标本分别与另外两份标本比较。两种方案使用相同的六组实测差值、初始预测差值和建议增量。两个较小的增量在第一种方案中位于同一行，在第二种方案中位于一个二行二列区域的对角线上。
+
+| 分配方式 | 逐对误差 `pair1` | 共享分数误差 `graph1` | 共享分数下的最高得分 `1 − graph1` |
+| --- | ---: | ---: | ---: |
+| 同一行 `row` | 0.0625 | 0.0625 | 0.9375 |
+| 对角线 `diagonal` | 0.0625 | 0.1250 | 0.8750 |
+
+两种方案的逐对上限均为 0.9375。要求每份标本使用同一个分数后，只有第一种方案能在数学上达到 0.90。计算上限需要已知的实测差值。要在新数据上达到目标，还需确定具体的校正规则并进行独立验证。
+
+### 准备自己的表格
+
+使用 `--input` 时省略 `--demo`。只使用获准分析的 UTF-8 TSV 文件。含标本标识的输入和结果请保存在仓库外。以下路径为示例，`../` 表示仓库的上一级目录。优化脚本适合小规模标本比较，逐一列出所有细胞对可能耗尽内存。
+
+#### 1. 核对各项研究的汇总结果
+
+```shell
+python analysis/check_studies.py --input ../study_tables --out ../study_check
+```
+
+将 `pairs.tsv`、`scores.tsv` 和 `limits.tsv` 放在同一目录。三张表均须包含研究编号 `study`、比较名称 `test`、表达评分名称 `axis`、预测方法 `method` 和验证范围 `scope`。程序筛选 `scope` 为 `tissue` 的记录。三张表中其余四列的分组组合须一致。
+
+| 文件 | 另需列 | 含义 |
+| --- | --- | --- |
+| `pairs.tsv` | `left, right, raw, d, step, e1, e2, e3` | 每行一对标本，差值按左侧减右侧计算。`raw` 为初始预测差值，`d` 为实测差值，`step` 为三项建议增量的中位数。 |
+| `scores.tsv` | `patients, pairs, raw, room` | 每组一行，依次为人数、配对数、初始汇总得分和逐对独立校正时的最高增益。 |
+| `limits.tsv` | `coherent, cycle_rank` | 每组一行，依次为共享分数下的最高得分和独立环路数。 |
+
+每对标本的允许区间以 `raw` 和 `raw + step` 为端点。同一患者的不同活检应使用不同标本编号。排除重复比较和自身比较。实测差值和初始预测差值须各自能由一套标本分数相减得到。
+
+在 `study_graphs.tsv` 中，`cost` 是逐对最高增益 `pair_gain` 与共享分数下的最高增益 `donor_gain` 之差。当 `pair_gain` 不超过 1e-9 时，保留比例 `retained` 留空。`LP_difference` 为两种线性规划计算同一代价所得结果的绝对差。
+
+#### 2. 检查标本选择对结果的影响
+
+```shell
+python analysis/check_geometry.py --input ../study_tables --study synthetic --test example --method model --axis score --check-intervals --out ../geometry_check
+```
+
+将四个合成标识替换为一组组织留出比较对应的标识。若匹配多项评分，须用 `--axis` 指定其中一项。左右两组标本不得重叠，每组至少两份标本，组间每一对必须且只能出现一次。
+
+- 在上述 `pairs.tsv` 中增加 `policy` 和 `constant` 两列，分别填写选择性校正和固定步长校正**后的预测差值**。三项建议增量 `e1, e2, e3` 也须各自能用一组标本值相减得到。
+- 传入 `--check-intervals` 时需提供 `intervals.tsv`。除五个分组字段外，另需 `against, lo, hi`。初始预测 `raw` 和固定步长校正 `constant` 各占一行。`lo, hi` 为选择性校正得分减去相应对照得分的第 2.5 和第 97.5 百分位数。
+- 程序逐一删除标本，并在两组内分别有放回抽样。每对标本的权重为两份标本抽中次数的乘积。核对已保存的区间时，须保持标本排序、随机种子和抽样次数一致。研究复算使用默认种子和 4,000 次抽样，合成示例默认 32 次。快速试跑时可省略 `--check-intervals`，并使用 `--draws 10`。
+
+`proposal_geometry.tsv` 比较三项建议增量及其中位数和均值。`optimal_face.tsv` 给出数值容差内最优解中各对差值的取值范围。`lp_certificate.tsv` 和 `lp_multipliers.tsv` 用于核对线性规划。`donor_deletion.tsv`、`graph_resampling.tsv` 和 `graph_summary.tsv` 分别记录删除、重复抽样和汇总结果。实测差值的绝对值之和为零时，相对误差无定义。逐对增益为零或极小时，保留比例记为 `nan`。
+
+#### 3. 在不同细胞划分下复算两类误差
+
+```shell
+python analysis/solve18.py --input ../validation --out ../loss_check
+```
+
+研究复算使用七种方法和 31 次划分。脚本也支持更少的方法和划分。
 
 | 文件 | 必需列 | 每行内容 |
 | --- | --- | --- |
-| predictions.tsv | study, method, i, j, raw, step | 方法对标本 i 减 j 的初始预测差值和允许的增量。每种方法的配对集合必须相同。 |
-| halves.tsv | study, index, split, A, B, full | 某研究在一次划分中某份标本的分数。index 从零连续编号，与 i、j 对应。A 和 B 来自分开的测量细胞，full 是合并测量分数。 |
+| `predictions.tsv` | `study, method, i, j, raw, step` | 某研究、某方法下标本 i 减 j 的初始预测差值和允许的有符号增量。同一研究内各方法的配对集合须一致。 |
+| `halves.tsv` | `study, index, split, A, B, full` | 某研究、某份标本在一次划分中的分数。`A` 和 `B` 来自分开的测量细胞，`full` 为合并测量分数。 |
 
-`split` 用非负整数编号，必须包括零。程序在每次划分中计算 A 和 B 两半，对零号划分额外计算一次 full。一次划分中的每份标本只能出现一次，所有划分都要包含同一批标本。
+标本编号 `index` 从零连续编号，与 `i` 和 `j` 对应。每次划分均须包含相同的标本，每份标本恰好出现一次。`split` 使用非负整数，须包括零。程序每次都计算 `A` 和 `B`，在零号划分额外计算一次 `full`。
 
-`fits.tsv` 的 `raw`、`pair` 和 `graph` 依次对应原始预测、逐对截断和共享分数约束下的最优解。后缀 `1` 和 `2` 分别是总绝对误差与实测总绝对值之比、残差向量长度与实测向量长度之比。数值越小越好。`BC` 和 `SM` 分别记录对称绝对误差及对称平均绝对百分比误差，均以比值表示。逐对截断不单独优化这两个对称指标。`viol` 和 `gap` 用于检查二次优化的约束和数值精度。`witness18.tsv` 始终是本页开头的数学示例。
+`fits.tsv` 中，前缀 `raw`、`pair` 和 `graph` 依次对应初始预测、逐对截断和共享分数下的最优解。后缀 `1` 和 `2` 分别表示残差向量的 L1 和 L2 范数除以实测向量相应的范数，越小越好。两类误差分别求解联合最优值。对于 `raw` 和 `pair`，`BC` 为总绝对误差除以实测值和预测值的绝对值总和，`SM` 为按比值表示的对称平均绝对百分比误差。逐对截断未单独优化这两项指标。`viol` 和 `gap` 用于检查二次优化的约束和数值精度。`witness18.tsv` 始终为本页开头的合成示例。
 
-这些程序处理预先计算好的小型比较图。不要把每一个细胞都当作一个标本构造全配对。若只想核对一组新差值的上限，不需要原报告的汇总表，请看[通用上限工具](../docs/bounds_zh.md)。
+#### 4. 比较文献采用情况与表达恢复得分
 
+```shell
+python analysis/use_recovery.py --input ../method_scores.tsv
+```
+
+输入单个文件，严格按 `method`、`count`、`skill` 的顺序设置三列。纳入 3 至 8 种方法，每种方法占一行且名称唯一。采用次数或权重须为正数，得分须为可比的有限数值。两列数值都应有变化。分析单位为方法，勿按采用次数复制行。
+
+JSON 输出中的 `rho` 为 Spearman 秩相关系数，`advantage` 为按采用情况加权的平均得分减去等权平均得分。程序穷举所有方法标签的排列。双侧参考比例 `p_reference` 和 `advantage_reference_p` 以各方法的采用权重可交换为前提。四种方法的示例共有 24 种排列，`rho` 约为 0.3162。方法层面的关联无法确定采用行为的因果效应。
